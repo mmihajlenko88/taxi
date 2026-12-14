@@ -164,14 +164,20 @@ document.head.append(css)}
 let layer,here,me2,stations=[],seq=0;
 const gmsg=t=>$('#gnote').textContent=t;
 const km=(a,b)=>{const r=Math.PI/180,h=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2;return 12742*Math.asin(Math.sqrt(h))};
+async function overpass(q){const errors=[];
+for(const url of['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter']){
+const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);
+try{const r=await fetch(url+'?data='+encodeURIComponent(q),{signal:c.signal,referrerPolicy:'strict-origin-when-cross-origin'});if(!r.ok)throw new Error(r.status);const j=await r.json();if(j.remark&&!j.elements?.length)throw new Error('перегружен');return j}
+catch(e){errors.push(e.name==='AbortError'?'нет ответа':e.message)}finally{clearTimeout(t)}}
+throw new Error(errors.join(', '))}
 function findFuel(){if(!lmap)return;if(!navigator.geolocation)return gmsg('геопозиция недоступна');gmsg('определяю место…');const n=++seq;
 navigator.geolocation.getCurrentPosition(async p=>{here={lat:p.coords.latitude,lon:p.coords.longitude};me2?me2.setLatLng([here.lat,here.lon]):me2=L.circleMarker([here.lat,here.lon],{radius:9,color:'#fff',fillColor:'#1677ff',fillOpacity:1}).addTo(lmap);
 lmap.setView([here.lat,here.lon],13);gmsg('ищу заправки…');
 try{const q=`[out:json][timeout:25];nwr(around:${+$('#radius').value},${here.lat},${here.lon})[amenity=fuel];out center 150;`;
-const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:new URLSearchParams({data:q})});if(!r.ok)throw 0;const j=await r.json();if(n!==seq)return;
+const j=await overpass(q);if(n!==seq)return;
 stations=j.elements.map(e=>{const t=e.tags||{},at=e.center||e;return{lat:+at.lat,lon:+at.lon,brand:t.brand||t.name||t.operator||'Без названия'}}).map(x=>({...x,d:km(here,x)})).sort((a,b)=>a.d-b.d);
 const sel=$('#brand'),was=sel.value;sel.innerHTML='<option value="">Все заправки</option>'+[...new Set(stations.map(x=>x.brand))].sort().map(b=>`<option>${esc(b)}</option>`).join('');sel.value=was;if(sel.selectedIndex<0)sel.value='';drawFuel()}
-catch{if(n===seq)gmsg('не удалось загрузить, повторите позже')}},()=>gmsg('разрешите доступ к геопозиции'),{enableHighAccuracy:true,timeout:15000})}
+catch(err){if(n===seq){gmsg('не загрузились');$('#glist').innerHTML='<p class="mute">Серверы заправок не ответили ('+esc(err.message)+'). Нажмите «Найти рядом со мной» ещё раз.</p>'}}},()=>gmsg('разрешите доступ к геопозиции'),{enableHighAccuracy:true,timeout:15000})}
 async function drawFuel(){const b=$('#brand').value,list=stations.filter(x=>!b||x.brand===b),top=list.slice(0,15),n=seq;layer.clearLayers();
 for(const x of list)L.circleMarker([x.lat,x.lon],{radius:8,color:'#111',weight:2,fillColor:'#ffc414',fillOpacity:1}).bindPopup('⛽ '+esc(x.brand)+', '+x.d.toFixed(1)+' км по прямой').addTo(layer);
 const show=()=>{$('#glist').innerHTML=top.map(x=>{const to=x.lat+','+x.lon,l=(u,t)=>`<a href="${u}" target="_blank" rel="noopener" style="margin-right:14px">${t}</a>`;
