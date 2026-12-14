@@ -38,10 +38,11 @@ nav{z-index:10}#alarm{position:relative;z-index:15}
 #map{display:none;position:fixed;z-index:5;top:0;left:0;right:0}
 #route{position:fixed;z-index:6;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 8px);max-height:60vh;overflow:auto;margin:0;padding:10px 14px}
 #gas{display:none;position:fixed;z-index:7;left:0;right:0;max-height:50vh;overflow:auto;margin:0;padding:12px 14px;border-radius:18px 18px 0 0}
+#map{padding-top:calc(env(safe-area-inset-top,0px) + 66px)}
 </style></head><body><main>
 <div id="alarm" role="alert"></div>
 <div id="view"><p>Загружаю ваши записи…</p></div>
-</main><div id="sheet" role="dialog" aria-label="Меню"></div><div id="map"></div><details class="card" id="gas"><summary><b>⛽ Заправки</b> <small id="gnote"></small></summary><label>Сеть<select id="brand"><option value="">Все заправки</option></select></label><label>Радиус<select id="radius"><option value="5000">5 км</option><option value="15000" selected>15 км</option><option value="40000">40 км</option></select></label><button type="button" class="go" data-find="1">Найти рядом со мной</button><div id="glist"></div></details><nav id="nav"></nav>
+</main><div id="sheet" role="dialog" aria-label="Меню"></div><div id="map"></div><details class="card" id="gas"><summary><b>⛽ Заправки</b> <small id="gnote"></small></summary><label>Карта<select id="prov"><option value="y">Яндекс</option><option value="g">Google</option></select></label><label>Сеть (необязательно)<input id="brand" placeholder="например, Шериф"></label><button type="button" class="go" data-find="1">Обновить моё местоположение</button><div id="glist"></div></details><nav id="nav"></nav>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 let items=[],tab='home',period='day',cfg={cur:'₽',fee:0},db,path,dl,ready=false,audio,armed,note='';
@@ -148,45 +149,17 @@ return a('https://yandex.ru/maps/'+(e?'?text='+e:''),'Яндекс Карты')+
 function mapPage(){return `<h2>Карта</h2><div class="card"><input id="dest" placeholder="Адрес назначения" aria-label="Адрес назначения"><div id="links">${maps('')}</div></div>
 ${planned().filter(x=>x.to||x.from).slice(0,5).map(x=>`<div class="card"><b>${when(x.t)}</b><div>${esc(x.from)}${x.to?' → '+esc(x.to):''}</div><small>Забрать клиента</small>${maps(x.from)}${x.to?'<small>Отвезти</small>'+maps(x.to):''}</div>`).join('')}`}
 addEventListener('input',e=>{if(e.target.id==='dest')$('#links').innerHTML=maps(e.target.value)});
-let lmap,loading=false;
-function showMap(){const el=$('#map'),g=$('#gas');g.style.display=tab==='map'?'block':'none';g.style.bottom=$('#nav').offsetHeight+'px';el.style.display=tab==='map'?'block':'none';if(tab!=='map')return;el.style.bottom=$('#nav').offsetHeight+52+'px';
-if(lmap)return lmap.invalidateSize();if(location.protocol==='file:'){el.textContent='Карта работает только по интернет-адресу (https). Выложите файлы на GitHub Pages.';el.style.paddingTop='45vh';el.style.textAlign='center';return}if(loading)return;loading=true;el.textContent='Загружаю карту…';
-const fail=()=>{loading=false;el.textContent='Карта не загрузилась. Проверьте интернет и откройте вкладку снова.';el.style.paddingTop='45vh';el.style.textAlign='center'};
-const css=document.createElement('link');css.rel='stylesheet';css.crossOrigin='';css.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
-const js=document.createElement('script');js.crossOrigin='';js.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';js.onerror=fail;css.onerror=fail;
-css.onload=()=>document.head.append(js);
-js.onload=()=>{el.textContent='';el.style.paddingTop='';lmap=L.map(el,{zoomControl:false}).setView([46.84,29.63],13);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin',attribution:'<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>'}).addTo(lmap);
-let me;const btn=L.control({position:'bottomright',dummy:0});btn.onAdd=()=>{const b=L.DomUtil.create('button','go');b.type='button';b.textContent='📍';b.setAttribute('aria-label','Где я');b.style.cssText='width:52px;margin-bottom:34px';L.DomEvent.disableClickPropagation(b);b.onclick=()=>lmap.locate({setView:true,maxZoom:16,enableHighAccuracy:true});return b};btn.addTo(lmap);layer=L.layerGroup().addTo(lmap);findFuel();
-lmap.on('locationfound',e=>{me?me.setLatLng(e.latlng):me=L.circleMarker(e.latlng,{radius:9,color:'#fff',fillColor:'#1677ff',fillOpacity:1}).addTo(lmap)});
-lmap.on('locationerror',()=>alert('Не удалось определить местоположение. Разрешите доступ к геопозиции.'))};
-document.head.append(css)}
-let layer,here,me2,stations=[],seq=0;
-const gmsg=t=>$('#gnote').textContent=t;
-const km=(a,b)=>{const r=Math.PI/180,h=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2;return 12742*Math.asin(Math.sqrt(h))};
-async function overpass(q){const errors=[];
-for(const url of['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter']){
-const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);
-try{const r=await fetch(url+'?data='+encodeURIComponent(q),{signal:c.signal,referrerPolicy:'strict-origin-when-cross-origin'});if(!r.ok)throw new Error(r.status);const j=await r.json();if(j.remark&&!j.elements?.length)throw new Error('перегружен');return j}
-catch(e){errors.push(e.name==='AbortError'?'нет ответа':e.message)}finally{clearTimeout(t)}}
-throw new Error(errors.join(', '))}
-function findFuel(){if(!lmap)return;if(!navigator.geolocation)return gmsg('геопозиция недоступна');gmsg('определяю место…');const n=++seq;
-navigator.geolocation.getCurrentPosition(async p=>{here={lat:p.coords.latitude,lon:p.coords.longitude};me2?me2.setLatLng([here.lat,here.lon]):me2=L.circleMarker([here.lat,here.lon],{radius:9,color:'#fff',fillColor:'#1677ff',fillOpacity:1}).addTo(lmap);
-lmap.setView([here.lat,here.lon],13);gmsg('ищу заправки…');
-try{const q=`[out:json][timeout:25];nwr(around:${+$('#radius').value},${here.lat},${here.lon})[amenity=fuel];out center 150;`;
-const j=await overpass(q);if(n!==seq)return;
-stations=j.elements.map(e=>{const t=e.tags||{},at=e.center||e;return{lat:+at.lat,lon:+at.lon,brand:t.brand||t.name||t.operator||'Без названия'}}).map(x=>({...x,d:km(here,x)})).sort((a,b)=>a.d-b.d);
-const sel=$('#brand'),was=sel.value;sel.innerHTML='<option value="">Все заправки</option>'+[...new Set(stations.map(x=>x.brand))].sort().map(b=>`<option>${esc(b)}</option>`).join('');sel.value=was;if(sel.selectedIndex<0)sel.value='';drawFuel()}
-catch(err){if(n===seq){gmsg('не загрузились');$('#glist').innerHTML='<p class="mute">Серверы заправок не ответили ('+esc(err.message)+'). Нажмите «Найти рядом со мной» ещё раз.</p>'}}},()=>gmsg('разрешите доступ к геопозиции'),{enableHighAccuracy:true,timeout:15000})}
-async function drawFuel(){const b=$('#brand').value,list=stations.filter(x=>!b||x.brand===b),top=list.slice(0,15),n=seq;layer.clearLayers();
-for(const x of list)L.circleMarker([x.lat,x.lon],{radius:8,color:'#111',weight:2,fillColor:'#ffc414',fillOpacity:1}).bindPopup('⛽ '+esc(x.brand)+', '+x.d.toFixed(1)+' км по прямой').addTo(layer);
-const show=()=>{$('#glist').innerHTML=top.map(x=>{const to=x.lat+','+x.lon,l=(u,t)=>`<a href="${u}" target="_blank" rel="noopener" style="margin-right:14px">${t}</a>`;
-return `<div style="border-top:1px solid var(--line);padding:10px 0"><b>${esc(x.brand)}</b><div>${x.road?x.road.toFixed(1)+' км по дороге, около '+x.min+' мин':x.d.toFixed(1)+' км по прямой'}</div>${l('https://www.google.com/maps/dir/?api=1&destination='+to,'Google')}${l('https://maps.apple.com/?daddr='+to,'Apple')}${l('https://yandex.ru/maps/?rtt=auto&rtext='+here.lat+','+here.lon+'~'+to,'Яндекс')}${l('mapsme://map?v=1&ll='+to+'&n='+encodeURIComponent(x.brand),'MAPS.ME')}</div>`}).join('')||'<p class="mute">В этом радиусе заправок не найдено.</p>'};
-gmsg('найдено: '+list.length);show();if(!top.length)return;
-try{const c=[here,...top].map(x=>x.lon+','+x.lat).join(';');const j=await(await fetch('https://router.project-osrm.org/table/v1/driving/'+c+'?sources=0&annotations=distance,duration')).json();
-if(n!==seq||b!==$('#brand').value)return;top.forEach((x,i)=>{const d=j.distances[0][i+1];if(d!=null){x.road=d/1000;x.min=Math.max(1,Math.round(j.durations[0][i+1]/60))}});top.sort((a,c)=>(a.road??a.d)-(c.road??c.d));show()}catch{}}
-addEventListener('change',e=>{if(e.target.id==='brand')drawFuel();if(e.target.id==='radius')findFuel()});
-addEventListener('click',e=>{if(e.target.closest('[data-find]'))findFuel()});
+let here,shown='',asked=false;
+function locate(){asked=true;$('#gnote').textContent='определяю место…';if(!navigator.geolocation)return $('#gnote').textContent='геопозиция недоступна';
+navigator.geolocation.getCurrentPosition(p=>{here={lat:p.coords.latitude,lon:p.coords.longitude};$('#gnote').textContent='рядом с вами';drawMap()},()=>{$('#gnote').textContent='разрешите геопозицию';drawMap()},{enableHighAccuracy:true,timeout:15000})}
+function drawMap(){const p=here||{lat:46.84,lon:29.63},q=('АЗС '+$('#brand').value).trim(),e=encodeURIComponent(q),g=$('#prov').value==='g',ll=p.lon+'%2C'+p.lat;
+const src=g?`https://maps.google.com/maps?q=${e}&ll=${p.lat},${p.lon}&z=13&hl=ru&output=embed`:`https://yandex.ru/map-widget/v1/?ll=${ll}&z=13&mode=search&text=${e}`;
+if(src!==shown){shown=src;$('#map').innerHTML=`<iframe title="Заправки на карте" src="${src}" allow="geolocation" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0"></iframe>`}
+const l=(u,t)=>`<a class="card" href="${u}" target="_blank" rel="noopener" style="display:block;text-decoration:none">${t}</a>`;
+$('#glist').innerHTML=l(`https://yandex.ru/maps/?ll=${ll}&z=13&text=${e}`,'Открыть в Яндекс Картах')+l(`https://www.google.com/maps/search/${e}/@${p.lat},${p.lon},13z`,'Открыть в Google Картах')+l(`https://maps.apple.com/?q=${e}&sll=${p.lat},${p.lon}`,'Открыть в Apple Maps')}
+function showMap(){const el=$('#map'),g=$('#gas'),on=tab==='map';el.style.display=g.style.display=on?'block':'none';if(!on)return;const h=$('#nav').offsetHeight;g.style.bottom=h+'px';el.style.bottom=h+52+'px';if(!asked){drawMap();locate()}}
+addEventListener('change',e=>{if(e.target.id==='brand'||e.target.id==='prov')drawMap()});
+addEventListener('click',e=>{if(e.target.closest('[data-find]'))locate()});
 function render(){if(!ready)return;const v=$('#view');let h='';
 if(tab==='home')h=home();
 if(tab==='car')h=carMenu();
